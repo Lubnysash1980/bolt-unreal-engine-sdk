@@ -4,19 +4,50 @@
 
 void UBoltUnrealSDK::OpenWebView(const FString& URL)
 {
-    if (GEngine && GEngine->GameViewport)
+    const bool bIsHttps = URL.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase);
+    const bool bIsLocalHttp = URL.StartsWith(TEXT("http://localhost"), ESearchCase::IgnoreCase)
+        || URL.StartsWith(TEXT("http://127.0.0.1"), ESearchCase::IgnoreCase);
+
+    if (!bIsHttps && !bIsLocalHttp)
     {
-        UUserWidget* WebWidget = CreateWidget<UUserWidget>(GEngine->GameViewport, LoadClass<UUserWidget>(nullptr, TEXT("/Game/WebViewWidget.WebViewWidget_C")));
-        if (WebWidget)
-        {
-            WebWidget->AddToViewport();
-            UWebBrowser* WebBrowser = (UWebBrowser*)(WebWidget->GetWidgetFromName(TEXT("WebBrowser")));
-            if (WebBrowser)
-            {
-                WebBrowser->LoadURL(URL);
-            }
-        }
+        UE_LOG(LogTemp, Error, TEXT("Bolt SDK blocked an unsupported WebView URL scheme."));
+        return;
     }
+
+    if (!GEngine || !GEngine->GameViewport)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Bolt SDK cannot open WebView: game viewport is unavailable."));
+        return;
+    }
+
+    // README instructs developers to create this widget under /Game/UI/.
+    UClass* WebWidgetClass = LoadClass<UUserWidget>(
+        nullptr, TEXT("/Game/UI/WebViewWidget.WebViewWidget_C"));
+
+    if (!WebWidgetClass)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Bolt SDK WebView widget not found at /Game/UI/WebViewWidget."));
+        return;
+    }
+
+    UUserWidget* WebWidget = CreateWidget<UUserWidget>(GEngine->GameViewport, WebWidgetClass);
+    if (!WebWidget)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Bolt SDK failed to create the WebView widget."));
+        return;
+    }
+
+    UWebBrowser* WebBrowser = Cast<UWebBrowser>(
+        WebWidget->GetWidgetFromName(TEXT("WebBrowser")));
+
+    if (!WebBrowser)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Bolt SDK widget must contain a Web Browser named WebBrowser."));
+        return;
+    }
+
+    WebWidget->AddToViewport();
+    WebBrowser->LoadURL(URL);
 }
 
 void UBoltUnrealSDK::SendAPIRequest(const FString& Endpoint, const FString& Verb, const FString& Content)
