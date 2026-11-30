@@ -1,0 +1,55 @@
+name: Unreal Plugin Static CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate plugin manifest and source layout
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate plugin files
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path(".")
+          plugin = json.loads((root / "BoltUnrealSDK.uplugin").read_text())
+          modules = plugin.get("Modules", [])
+          assert any(m.get("Name") == "BoltUnrealSDK" for m in modules), "BoltUnrealSDK module missing"
+
+          required = [
+              "Source/BoltUnrealSDK/BoltUnrealSDK.Build.cs",
+              "Source/BoltUnrealSDK/Private/BoltUnrealSDK.cpp",
+              "Source/BoltUnrealSDK/Public/BoltUnrealSDK.h",
+          ]
+          for name in required:
+              assert (root / name).is_file(), f"Required plugin file missing: {name}"
+
+          build = (root / required[0]).read_text()
+          cpp = (root / required[1]).read_text()
+          readme = (root / "README.md").read_text()
+          for dependency in ("Core", "CoreUObject", "Engine", "UMG", "HTTP", "WebBrowser"):
+              assert f'"{dependency}"' in build, f"Unreal dependency missing: {dependency}"
+
+          widget_path = "/Game/UI/WebViewWidget.WebViewWidget_C"
+          assert widget_path in cpp, "C++ WebView widget path does not match documented /Game/UI location"
+          assert "/Game/UI/" in readme and "WebViewWidget" in readme, "README widget setup instructions missing"
+          print("Plugin manifest, module files, dependencies, and WebView path validated.")
+          PY
